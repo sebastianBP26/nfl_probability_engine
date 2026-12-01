@@ -112,6 +112,9 @@ CAMBIOS_TITULAR: dict[int, dict[str, list[tuple[int, str]]]] = {
         "ATL": [(10, "Michael Penix Jr.")],   # titular desde la semana 3
         "LV":  [(10, "Fernando Mendoza")],    # Cousins pasó a MIN
         "MIN": [(10, "Kirk Cousins")],
+        # Registrados en la semana 12
+        "ARI": [(12, "Carson Beck")],          # Brissett cortado; Minshew fuera por la temporada
+        "IND": [(12, "Anthony Richardson")],   # Daniel Jones cortado
     },
 }
 
@@ -347,6 +350,27 @@ def _etiqueta(r):
         if r["fuente"] == "previa":
             est = f"{est} sem. {int(r['week_fuente'])}"
     return f"{r['nombre']} ({r['grupo']}, {est})"
+
+
+def probabilidad_ausencia(jugadores, fuentes, probs=None, reporte="auto"):
+    """
+    P(no juega) de cualquier jugador (no solo titulares), con las mismas fuentes
+    y reglas del panel. `jugadores`: season, week, team, gsis_id. Regresa una copia
+    con p_ausente (1.0 si está en IR o si su roster ya es el de otro equipo),
+    report_status, status_roster y team_roster.
+    """
+    l = _estatus_reporte(jugadores, fuentes["injuries"])
+    l = _resolver_fuente(l, reporte)
+    l = _estatus_roster(l, fuentes["rosters"])
+    # Igual que en agregar_panel: si el calendario lo lista como el QB de ESTE
+    # equipo, un roster atrasado no lo descarta (el estatus IR, CUT, etc. sí).
+    j = partidos_por_equipo(fuentes["schedule"]).dropna(subset=["qb_id"])
+    qbs = set(zip(j["season"], j["week"], j["team"], j["qb_id"]))
+    listado = np.array([k in qbs for k in zip(l["season"], l["week"], l["team"], l["gsis_id"])],
+                       dtype=bool)
+    l.loc[listado, "fuera_roster"] = l.loc[listado, "status_roster"].isin(STATUS_FUERA_ROSTER)
+    l["p_ausente"] = _aplicar_prob(l, probs or PROB_AUSENCIA)
+    return l
 
 
 # ══════════════════════════════════════════════════════════════════════════════

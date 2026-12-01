@@ -573,7 +573,7 @@ Weekly slides for the Instagram channel with the season-to-date numbers (weeks 1
 |---|---|
 | `01_qb` … `06_k` | One slide per position: QB, RB, WR, TE, DEF and K. Each one has **cumulative leaders** (top 5), the **most consistent** players (top 5 by CV, among the better half of the position, with a p20–p80 range bar) and a **highlight pill**, e.g. "8/8 games with 7+ points". |
 | `07_resumen` | A 2×3 dashboard with the leader and the most consistent player at each position. |
-| `partidos/NN_AWAY_HOME` | One dashboard per game of the week, with five blocks: **Model 2 (Elo + absences)** win probability, Las Vegas spread and total, offense and defense side by side, key players (QB/RB1/WR1/TE1: mean ± SD and % of games with a TD) and the **key matchup**. The key matchup is the player whose position faces the most permissive opposing defense. |
+| `partidos/NN_AWAY_HOME` | One dashboard per game of the week, with five blocks: **Model 2 (Elo + absences)** win probability, Las Vegas spread and total, offense and defense side by side, key players (QB/RB1/WR1/TE1: mean ± SD and % of games with a TD) and the **key matchup**. The key matchup is the player whose position faces the most permissive opposing defense. Key players exclude anyone who probably won't play (P ≥ 50%, same sources as Model 2) or is no longer on the team; the QB is the scheduled starter. The key matchup requires at least 3 games. |
 | `tablas/*.csv` | The source of every number: `acumulado_{pos}.csv`, `equipos.csv` and `partidos.csv` (which includes Model 2's probability). |
 | `resumen.md` | Supporting text for the channel posts. |
 

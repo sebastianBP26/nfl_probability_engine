@@ -6,7 +6,9 @@ Láminas semanales para el canal de IG · acumulado de la temporada
 Enfoque 1 (nivel general): una lámina por posición (QB, RB, WR, TE, DEF, K)
 y un resumen tipo dashboard. Enfoque 2 (nivel partido): una lámina por
 partido de la semana con la probabilidad del Modelo 2 (Elo + ausencias),
-ataque y defensa lado a lado, jugadores clave y el duelo clave.
+ataque y defensa lado a lado, jugadores clave y el duelo clave. Los jugadores
+clave excluyen a quien probablemente no juega (P >= UMBRAL_AUSENTE) o ya no está
+en el equipo, y el QB es el que el calendario lista como titular.
 
 Todo con el acumulado de las semanas 1 … N-1 y el branding Black Sea de
 src/weekly_content.py (mismo lienzo, paleta, pie y formatos size_1 / size_2).
@@ -17,6 +19,8 @@ Fuentes:
         Pronóstico CONGELADO del Modelo 2 (model_registry.pronostico_vigente,
         modelo == "elo_ausencias"); nunca se recalcula ni se sustituye por el
         Modelo 1.
+    src/availability.py (reporte de lesiones, rosters y QB del calendario)
+        Quién está disponible para salir como jugador clave.
 
 Uso:
     python3 src/canal_stats.py                    # la próxima semana por jugarse
@@ -37,8 +41,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src import availability as av  # noqa: E402
 from src import model_registry as libro_pron  # noqa: E402
 from src import player_stats as ps  # noqa: E402
+from src.elo_ausencias import cargar_parametros  # noqa: E402
 from src.weekly_content import (  # noqa: E402
     ANCHO_PX, AZUL, AZUL_TXT, BLANCO, ESTILO, FORMATOS, LINEA, MARGEN, NEUTRO, PANEL,
     ROJO, ROJO_TXT, SEASON, TENUE, TEXTO, TEXTO2, Y_LINEA, ZONA_HORARIA, ALTA_CONFIANZA,
@@ -50,6 +56,8 @@ CANAL_DIR = ROOT / "canal"
 DER = ANCHO_PX - MARGEN
 MIN_PCT_PARTIDOS = 0.60   # para entrar a una tabla: jugó >= 60% de los partidos de su equipo
 TOP = 5
+MIN_PJ_DUELO = 3          # partidos mínimos para el duelo clave (con menos se avisa el PJ)
+UMBRAL_AUSENTE = 0.50     # P(no juega) desde la que un jugador no sale como jugador clave
 MODELO_2 = "elo_ausencias"
 
 # Qué se muestra de cada posición
@@ -98,6 +106,24 @@ def cargar(season, semana):
     libro = libro_pron.pronostico_vigente(libro_pron.cargar_libro(season))
     m2 = libro[(libro["modelo"] == MODELO_2) & (libro["week"] == semana)] if len(libro) else libro
     return dict(cal=cal, jug=jug, pe=pe, m2=m2.set_index("game_id") if len(m2) else m2)
+
+
+def disponibilidad(datos, season, semana):
+    """
+    Quién puede salir como jugador clave esta semana, con las mismas fuentes del
+    Modelo 2. Devuelve (fuera, qbs):
+        fuera  {equipo: {player_id}}  ausente probable, en IR o ya en otro equipo
+        qbs    {equipo: (player_id, nombre)}  QB que el calendario da como titular
+    """
+    fuentes = av.cargar_fuentes([season])
+    cand = (datos["jug"][["team", "player_id"]].dropna().drop_duplicates()
+            .rename(columns={"player_id": "gsis_id"}).assign(season=season, week=semana))
+    p = av.probabilidad_ausencia(cand, fuentes, cargar_parametros().get("prob_ausencia"))
+    p = p[p["p_ausente"] >= UMBRAL_AUSENTE]
+    fuera = p.groupby("team")["gsis_id"].apply(set).to_dict()
+    j = av.partidos_por_equipo(fuentes["schedule"])
+    j = j[(j["season"] == season) & (j["week"] == semana)].dropna(subset=["qb_id"])
+    return fuera, {t: (i, n) for t, i, n in zip(j["team"], j["qb_id"], j["qb_name"])}
 
 
 def _min_partidos(pe):
@@ -380,15 +406,24 @@ CLAVES = [("QB", "attempts", "passing_yards", "passing_tds", "yds"),
           ("TE", "targets", "receiving_yards", "total_tds", "yds")]
 
 
-def jugadores_clave(jug, equipo):
-    """QB, RB1, WR1 y TE1 del equipo (más volumen con ese equipo) y su perfil."""
+def jugadores_clave(jug, equipo, fuera=frozenset(), qb=None):
+    """
+    QB, RB1, WR1 y TE1 del equipo (más volumen con ese equipo) y su perfil, sin
+    los de `fuera`. `qb` = (player_id, nombre) del titular según el calendario: si
+    está disponible es el QB, y si no tiene partidos con el equipo sale sin cifras.
+    """
     filas = []
     for pos, vol, met, td, u in CLAVES:
         d = ps.datos_posicion(jug, pos)
-        d = d[d["team"] == equipo]
+        d = d[(d["team"] == equipo) & ~d["player_id"].isin(fuera)]
+        titular = qb if pos == "QB" and qb and qb[0] not in fuera else None
+        if titular and not (d["player_id"] == titular[0]).any():
+            filas.append(dict(pos=pos, player_id=titular[0], jugador=titular[1], metrica=met,
+                              media=np.nan, std=np.nan, partidos=0, td_rate=np.nan, unidad=u))
+            continue
         if d.empty:
             continue
-        pid = d.groupby("player_id")[vol].sum().idxmax()
+        pid = titular[0] if titular else d.groupby("player_id")[vol].sum().idxmax()
         s = d[d["player_id"] == pid]
         filas.append(dict(pos=pos, player_id=pid, jugador=s["player_display_name"].iloc[-1],
                           metrica=met, media=s[met].mean(), std=s[met].std(ddof=1),
@@ -407,8 +442,9 @@ def duelo_clave(jug, a, b, claves):
     for equipo, rival in ((a, b), (b, a)):
         for f in claves[equipo].itertuples():
             fac = ps.factor_defensa(jug, f.pos, f.metrica).get(rival, np.nan)
-            med = ps.resumen_jugadores(ps.datos_posicion(jug, f.pos), f.metrica, 3)["media"].median()
-            if pd.isna(fac) or fac <= 1 or f.media < med:
+            med = ps.resumen_jugadores(ps.datos_posicion(jug, f.pos), f.metrica,
+                                       MIN_PJ_DUELO)["media"].median()
+            if pd.isna(fac) or f.partidos < MIN_PJ_DUELO or fac <= 1 or f.media < med:
                 continue
             score = fac * f.media / med
             if mejor is None or score > mejor[-1]:
@@ -494,7 +530,8 @@ def graf_partido(datos, r, i, n, semana, ruta, zona=ZONA_HORARIA):
     # ── Jugadores clave ──────────────────────────────────────────────────────
     _seccion(fig, y + 50, "!", "Jugadores clave",
              "¿Cuánto produce cada uno por partido? (media ± DE · % de partidos con TD)")
-    claves = {t: jugadores_clave(datos["jug"], t) for t in (a, h)}
+    fuera, qbs = datos["fuera"], datos["qbs"]
+    claves = {t: jugadores_clave(datos["jug"], t, fuera.get(t, set()), qbs.get(t)) for t in (a, h)}
     y += 100
     ancho = (DER - MARGEN - 40) / 2
     for k, t in enumerate((a, h)):
@@ -505,8 +542,13 @@ def graf_partido(datos, r, i, n, semana, ruta, zona=ZONA_HORARIA):
             _texto(fig, x0, yc, f.pos, 15, TENUE, bold=True)
             _texto(fig, x0 + 44, yc, _corto(f.jugador), _ajustar(_corto(f.jugador), 19, 170), TEXTO,
                    bold=True)
-            std = 0 if pd.isna(f.std) else f.std
-            txt = f"{f.media:.0f} ± {std:.0f} {f.unidad} · {100 * f.td_rate:.0f}%"
+            if f.partidos == 0:
+                txt = "Sin muestra suficiente"
+            elif f.partidos == 1:
+                txt = f"{f.media:.0f} {f.unidad} · solo 1 PJ"
+            else:
+                txt = f"{f.media:.0f} ± {f.std:.0f} {f.unidad} · {100 * f.td_rate:.0f}%"
+                txt += f" · {f.partidos} PJ" if f.partidos < MIN_PJ_DUELO else ""
             _texto(fig, x0 + ancho, yc, txt, _ajustar(txt, 18, ancho - 220, False), TEXTO2,
                    ha="right")
             yy += 42
@@ -524,7 +566,7 @@ def graf_partido(datos, r, i, n, semana, ruta, zona=ZONA_HORARIA):
                    f"PROMEDIO · {_corto(f.jugador).upper()} PROMEDIA {f.media:.0f}")
         _pildora(fig, 540, y + 22, cifra, leyenda, ancho=_ancho_pildora(), alto=120)
     else:
-        _texto(fig, 540, y + 70, "Ningún jugador clave enfrenta una defensa más permisiva "
+        _texto(fig, 540, y + 70, "Ningún jugador clave destacado enfrenta una defensa más permisiva "
                "que el promedio", 18, TENUE, ha="center")
     return _guardar(fig, ruta), claves, duelo
 
@@ -579,6 +621,8 @@ def generar_canal(season=SEASON, semana=None, formatos=None, partidos=True, out_
     carpeta = Path(out_dir) if out_dir else CANAL_DIR / f"semana_{semana:02d}"
     (carpeta / "tablas").mkdir(parents=True, exist_ok=True)
     juegos = partidos_semana(datos, semana) if partidos else pd.DataFrame()
+    if len(juegos):
+        datos["fuera"], datos["qbs"] = disponibilidad(datos, season, semana)
 
     tablas, txt_partidos, rutas = {}, [], []
     for nombre_fmt in formatos or FORMATOS:
