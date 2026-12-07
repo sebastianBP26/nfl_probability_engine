@@ -23,6 +23,9 @@ Córrelo cada martes (después del Monday Night Football). En un solo paso:
                  04  top 10 según el ELO (tabla con cambio de lugar)
                  XX  picks de la semana, en orden de juego y con escudos
                      (XX = semana - 1: semana 6 -> 05_picks_semana_06)
+                 XX  picks en tarjetas (formato fácil de leer: ganador a color,
+                     perdedor en gris, equipos que descansan)
+                     -> XX_picks_tarjetas_semana_YY
                  06  el más claro
                  07  la moneda al aire
                  08  la sorpresa
@@ -48,6 +51,9 @@ Uso (desde la raíz del repo):
     python src/weekly_content.py --threshold 0.6    # solo cuenta picks con > 60 %
     python src/weekly_content.py --semana 5         # rehacer el contenido de la semana 5
     python src/weekly_content.py --sin-actualizar   # no reescribe data/processed ni el libro
+    python src/weekly_content.py --solo-picks --semana 13
+                                                    # solo los picks en tarjetas, con lo
+                                                    # ya publicado en el libro (sin descargar)
 
 Desde un notebook:
     import sys; sys.path.append('..')
@@ -70,6 +76,7 @@ from zoneinfo import ZoneInfo
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import to_hex, to_rgb
 from matplotlib.font_manager import FontProperties
 from matplotlib.patches import Circle, FancyBboxPatch, Rectangle
 from matplotlib.textpath import TextPath
@@ -154,6 +161,19 @@ ZONAS_CORTAS = {"America/Mexico_City": "CDMX", "America/New_York": "ET",
                 "America/Chicago": "CT", "America/Los_Angeles": "PT",
                 "Europe/Madrid": "Madrid"}
 
+
+# Apodo de cada equipo (picks en tarjetas). También es la lista de los 32: los que no
+# aparecen en el calendario de la semana son los que descansan.
+EQUIPOS = {
+    "ARI": "CARDINALS", "ATL": "FALCONS", "BAL": "RAVENS", "BUF": "BILLS",
+    "CAR": "PANTHERS", "CHI": "BEARS", "CIN": "BENGALS", "CLE": "BROWNS",
+    "DAL": "COWBOYS", "DEN": "BRONCOS", "DET": "LIONS", "GB": "PACKERS",
+    "HOU": "TEXANS", "IND": "COLTS", "JAX": "JAGUARS", "KC": "CHIEFS",
+    "LA": "RAMS", "LAC": "CHARGERS", "LV": "RAIDERS", "MIA": "DOLPHINS",
+    "MIN": "VIKINGS", "NE": "PATRIOTS", "NO": "SAINTS", "NYG": "GIANTS",
+    "NYJ": "JETS", "PHI": "EAGLES", "PIT": "STEELERS", "SEA": "SEAHAWKS",
+    "SF": "49ERS", "TB": "BUCCANEERS", "TEN": "TITANS", "WAS": "COMMANDERS",
+}
 
 DECIMALES = 1   # decimales en los textos de cada partido (un 50-50 deja ver al favorito)
 RANKING_N = 10  # equipos en la tabla del ranking (04_top_elo)
@@ -918,7 +938,7 @@ def usar_modelo(nombre):
         _MODELO_PIE = previo
 
 
-def _lienzo(etiqueta, titulo, subtitulo=None, tema="Modelo Elo"):
+def _lienzo(etiqueta, titulo, subtitulo=None, tema="Modelo Elo", y_pie=Y_PIE):
     """
     Fondo liso + encabezado (etiqueta Cherry, título, subtítulo, línea de 3 px)
     + pie ("— TEMA · No es consejo de apuesta" y @samplesebs).
@@ -932,9 +952,9 @@ def _lienzo(etiqueta, titulo, subtitulo=None, tema="Modelo Elo"):
     if subtitulo:
         _texto(fig, 540, Y_SUBTITULO, subtitulo, 25, TEXTO2, ha="center", va="top")
     _hline(fig, MARGEN, ANCHO_PX - MARGEN, Y_LINEA, ROJO, 3)
-    _texto(fig, MARGEN, Y_PIE, f"— NFL · {tema.upper()} · No es consejo de apuesta", 16, TENUE,
+    _texto(fig, MARGEN, y_pie, f"— NFL · {tema.upper()} · No es consejo de apuesta", 16, TENUE,
            minimo=12)
-    _texto(fig, ANCHO_PX - MARGEN, Y_PIE, "@samplesebs", 16, TEXTO2, bold=True, ha="right",
+    _texto(fig, ANCHO_PX - MARGEN, y_pie, "@samplesebs", 16, TEXTO2, bold=True, ha="right",
            minimo=12)
     return fig
 
@@ -946,13 +966,26 @@ def _guardar(fig, ruta):
     return ruta
 
 
-def _logo(fig, team, x, y, px):
+def _apagar(img, alfa=0.3):
+    """Escudo RGBA en escala de grises y semitransparente (el que pierde / descansa)."""
+    img = img.astype(float)
+    gris = img[..., :3] @ np.array([0.299, 0.587, 0.114])
+    out = np.empty_like(img)
+    out[..., :3] = gris[..., None]
+    out[..., 3] = img[..., 3] * alfa
+    return out.clip(0, 255).astype(np.uint8)
+
+
+def _logo(fig, team, x, y, px, apagado=False, alfa=0.3):
     """
     Escudo centrado en (x, y) px del diseño con tamaño óptico px. Si no hay
     escudo: círculo #3E383D con borde #554E54 y las iniciales en #C2BBC0.
+    apagado: en gris y con transparencia alfa.
     """
     px = _px(px)
     img = obtener_logo(team, px)
+    if img is not None and apagado:
+        img = _apagar(img, alfa)
     fig_w, fig_h = fig.get_size_inches() * fig.dpi
     fx, fy = _X(x), _Y(y)
     if img is None:
@@ -1496,6 +1529,186 @@ def graf_picks(week_games, semana, threshold, ruta, zona=ZONA_HORARIA):
     return _guardar(fig, ruta)
 
 
+def _px_real(px):
+    """Tamaño con el que de verdad se dibuja un texto de px (escalado, con el mínimo)."""
+    return max(px * _FMT.escala, FUENTE_MIN)
+
+
+def _tam_que_cabe(s, px, ancho, bold=True, minimo=0.6):
+    """Tamaño (px del diseño) desde px hacia abajo hasta que s quepa en `ancho` px."""
+    tam = px
+    while tam > px * minimo and _ancho_texto(s, _px_real(tam), bold) > ancho:
+        tam -= 1
+    return tam
+
+
+def _leyenda(fig, y, items, px=18):
+    """Leyenda centrada en y: [(color o None, texto)]; con color lleva un cuadrito."""
+    lado, sep, gap = _e(px), _e(10), _e(32)
+    anchos = [(lado + sep if c else 0) + _ancho_texto(t, _px_real(px), bold=False)
+              for c, t in items]
+    x = 540 - (sum(anchos) + gap * (len(items) - 1)) / 2
+    for (color, t), w in zip(items, anchos):
+        if color:
+            _caja(fig, x, y - px / 2, x + lado, y + px / 2, color, radio=3)
+            _texto(fig, x + lado + sep, y, t, px, TEXTO2)
+        else:
+            _texto(fig, x, y, t, px, TEXTO2)
+        x += w + gap
+
+
+MUY_CLARO = 0.70        # picks en tarjetas: desde aquí la tarjeta lleva contorno y ★
+Y_PIE_TARJETAS = 1760   # los picks en tarjetas usan la zona segura completa (hasta y = 1780)
+
+
+def _mezcla(c1, c2, f):
+    """Color plano entre c1 y c2 (f = 0 -> c1, f = 1 -> c2)."""
+    a, b = np.array(to_rgb(c1)), np.array(to_rgb(c2))
+    return to_hex(a + (b - a) * f)
+
+
+def graf_picks_tarjetas(week_games, semana, threshold, ruta, zona=ZONA_HORARIA):
+    """
+    Pronósticos en tarjetas (formato fácil de leer): dos columnas en orden de juego,
+    una tarjeta por partido con visita a la izquierda y local a la derecha. La mitad
+    del que gana según el modelo va teñida de su color, con su probabilidad
+    grande; el que pierde va en gris. Los picks de MUY_CLARO o más llevan contorno
+    y una ★. Abajo, los equipos que descansan.
+    """
+    # Esta imagen llega hasta Y_PIE_TARJETAS: en los formatos recortados (1080x902)
+    # se amplía la franja del diseño para que el pie no quede fuera
+    y0_min = 1 - (Y_PIE_TARJETAS + 22) / ALTO_PX
+    if 0 < y0_min < _FMT.y0:
+        with usar_formato(_FMT._replace(y0=y0_min)):
+            return graf_picks_tarjetas(week_games, semana, threshold, ruta, zona)
+
+    g = week_games.sort_values(["kickoff", "game_id"], na_position="last").reset_index(drop=True)
+    descansan = sorted(set(EQUIPOS) - set(g["home_team"]) - set(g["away_team"]))
+    fig = _lienzo(f"Semana {semana}", "¿Quién gana?",
+                  f"Probabilidad de victoria según mi modelo · hora {_zona_corta(zona)}",
+                  tema=f"Pronósticos · semana {semana}", y_pie=Y_PIE_TARJETAS)
+
+    der = ANCHO_PX - MARGEN
+    top = 526
+    bottom = 1552 if descansan else 1660
+    filas = int(np.ceil(len(g) / 2))
+    gap = 16
+    slot = (bottom - top + gap) / max(filas, 1)
+    h = min(150, slot - gap)
+    col_w = (der - MARGEN - 16) / 2
+
+    for i, r in g.iterrows():
+        col, fila = divmod(i, filas)
+        x0 = MARGEN + col * (col_w + 16)
+        x1 = x0 + col_w
+        t = top + fila * slot
+        cx = (x0 + x1) / 2
+        es_pick = r.p_fav > threshold
+        muy_claro = r.p_fav >= MUY_CLARO
+        color = (NEUTRO if not es_pick else ROJO if r.p_fav >= ALTA_CONFIANZA else AZUL)
+        color_txt = (TEXTO2 if not es_pick else ROJO_TXT if r.p_fav >= ALTA_CONFIANZA
+                     else AZUL_TXT)
+        gana_visita = r.away_team == r.favorito
+
+        # Tarjeta: contorno si es muy probable; la mitad del ganador teñida de su color
+        if muy_claro:
+            _caja(fig, x0 - 3, t - 3, x1 + 3, t + h + 3, ROJO, radio=14)
+        _caja(fig, x0, t, x1, t + h, PANEL, radio=12)
+        tinte = _mezcla(PANEL, color, 0.24)
+        if gana_visita:
+            _caja(fig, x0, t, cx, t + h, tinte, radio=12)
+            _caja(fig, cx - 14, t, cx, t + h, tinte)
+        else:
+            _caja(fig, cx, t, x1, t + h, tinte, radio=12)
+            _caja(fig, cx, t, cx + 14, t + h, tinte)
+
+        # Franja superior: VISITA · día y hora · LOCAL
+        y_tag = t + 0.17 * h
+        _texto(fig, x0 + 16, y_tag, "VISITA", 12, TENUE, bold=True)
+        _texto(fig, x1 - 16, y_tag, "LOCAL", 12, TENUE, bold=True, ha="right")
+        confirmada = pd.notna(r.kickoff) and bool(r.get("hora_confirmada", True))
+        if pd.notna(r.kickoff):
+            dia = DIAS[r.kickoff.weekday()].upper()
+            cuando = f"{dia} {r.kickoff:%H:%M}" if confirmada else f"{dia} · POR CONFIRMAR"
+        else:
+            cuando = "POR CONFIRMAR"
+        _texto(fig, cx, y_tag, cuando, 16, TEXTO2, bold=True, ha="center")
+
+        # Probabilidades enteras que suman 100; un decimal solo si quedan 50-50
+        a, b = par_enteros(r.p_fav)
+        fmt = "{}%"
+        if a == 50:
+            a, b = par_decimal(r.p_fav)
+            fmt = "{:.1f}%"
+
+        y_main = t + 0.52 * h
+        logo_px = min(62, 0.44 * h)
+        _texto(fig, cx, y_main, "vs", 16, TENUE, ha="center")
+        for lado, team in (("izq", r.away_team), ("der", r.home_team)):
+            gana = team == r.favorito
+            p = a if gana else b
+            sgn = 1 if lado == "izq" else -1
+            borde = x0 if lado == "izq" else x1
+            ha = "left" if lado == "izq" else "right"
+            _logo(fig, team, borde + sgn * 50, y_main, logo_px, apagado=not gana, alfa=0.4)
+            x_txt = borde + sgn * 98
+            ancho = col_w / 2 - 98 - 24
+            nombre = EQUIPOS.get(team, team)
+            if gana:
+                _texto(fig, x_txt, y_main - 0.14 * h, nombre, _tam_que_cabe(nombre, 21, ancho),
+                       TEXTO, bold=True, ha=ha)
+                _texto(fig, x_txt, y_main + 0.17 * h, fmt.format(p), 38, color_txt, bold=True,
+                       ha=ha)
+            else:
+                _texto(fig, x_txt, y_main - 0.14 * h, nombre,
+                       _tam_que_cabe(nombre, 20, ancho, bold=False), TENUE, ha=ha)
+                _texto(fig, x_txt, y_main + 0.15 * h, fmt.format(p), 21, TENUE, ha=ha)
+
+        # Barra fina a todo lo ancho, partida en proporción (visita | local)
+        p_away = a if gana_visita else b
+        bx0, bx1 = x0 + 16, x1 - 16
+        by0, by1 = t + h - 0.12 * h, t + h - 0.065 * h
+        xm = bx0 + (bx1 - bx0) * float(p_away) / 100
+        _caja(fig, bx0, by0, xm - 1, by1, color if gana_visita else LINEA)
+        _caja(fig, xm + 1, by0, bx1, by1, LINEA if gana_visita else color)
+
+        # ★ de 70 % o más: círculo Cherry sobre el borde superior, del lado del ganador
+        if muy_claro:
+            px_c = (x0 + cx) / 2 if gana_visita else (cx + x1) / 2
+            X, Y = _a_px(fig, px_c, t)
+            _capa(fig).add_patch(Circle((X, Y), max(_e(17), 10), facecolor=ROJO,
+                                        edgecolor="none"))
+            _texto(fig, px_c, t + 0.5, "★", 20, BLANCO, bold=True, ha="center")
+
+    y = top + filas * slot - gap   # borde inferior de la última fila
+    if descansan:
+        yb0, yb1 = y + 16, y + 110
+        _caja(fig, MARGEN, yb0, der, yb1, PANEL, radio=12)
+        ym = (yb0 + yb1) / 2
+        _texto(fig, MARGEN + 24, ym, "DESCANSAN", 19, TEXTO2, bold=True)
+        xa, xb = MARGEN + 210, der - 20
+        paso = min(150, (xb - xa) / len(descansan))
+        x = xa + (xb - xa - paso * len(descansan)) / 2 + paso / 2
+        for e in descansan:
+            _logo(fig, e, x, ym - 13, 44, apagado=True, alfa=0.55)
+            nombre = EQUIPOS.get(e, e)
+            _texto(fig, x, ym + 28, nombre, _tam_que_cabe(nombre, 15, paso - 10), TENUE,
+                   bold=True, ha="center")
+            x += paso
+        y = yb1
+
+    _leyenda(fig, y + 30, [(None, "A color, el que gana:"),
+                           (ROJO, f"{ALTA_CONFIANZA:.0%} o más"),
+                           (AZUL, f"menos de {ALTA_CONFIANZA:.0%}"),
+                           (None, f"★ {MUY_CLARO:.0%} o más")], px=17)
+    lider = g.loc[g["p_fav"].idxmax()]
+    p = par_enteros(lider.p_fav)[0]
+    _texto(fig, 540, y + 60,
+           f"Aun con {p}%, {EQUIPOS.get(lider.favorito, lider.favorito).capitalize()} pierde "
+           f"{100 - p} de cada 100 veces", 15, TENUE, ha="center")
+    return _guardar(fig, ruta)
+
+
 def _envolver(texto, ancho=44):
     """Parte el texto en renglones de ~ancho caracteres (respeta los \\n que ya traiga)."""
     return "\n".join(textwrap.fill(p, ancho) for p in texto.split("\n"))
@@ -1892,6 +2105,59 @@ def generar_contenido(season=SEASON, threshold=THRESHOLD, semana=None, actualiza
     return {"semana": semana, "games": games, "carpeta": carpeta, "modelo_2": m2, **out}
 
 
+def picks_desde_libro(season=SEASON, semana=None, zona=ZONA_HORARIA):
+    """
+    Partidos de la semana tal como se PUBLICARON (lo congelado en el libro de
+    pronósticos, sin descargar ni recalcular nada), con las columnas que usan
+    graf_picks / graf_picks_tarjetas. Regresa (week_games, semana, modelo).
+    semana None = la primera con algún partido por jugarse.
+    """
+    libro = libro_pron.cargar_libro(season)
+    if libro.empty:
+        raise ValueError(f"No hay libro de pronósticos para {season}")
+    cambio = CAMBIO_MODELO.get(season)
+    pub = (libro_pron.pronostico_publicado(libro, cambio) if cambio is not None else
+           libro_pron.pronostico_vigente(libro).query("modelo == 'elo_base'"))
+    pub = pub.copy()
+    pub["kickoff"] = pd.to_datetime(pub["kickoff"], utc=True, errors="coerce")
+    if semana is None:
+        futuras = pub[pub["kickoff"] > pd.Timestamp.now(tz="UTC")]
+        if futuras.empty:
+            raise ValueError("No hay partidos por jugarse en el libro; usa --semana")
+        semana = int(futuras["week"].min())
+    g = pub[pub["week"] == semana].copy()
+    if g.empty:
+        raise ValueError(f"La semana {semana} no está en el libro de pronósticos de {season}")
+    g["kickoff"] = g["kickoff"].dt.tz_convert(zona)
+    g["hora_confirmada"] = True
+    g["fav_local"] = g["favorito"] == g["home_team"]
+    g["rival"] = np.where(g["fav_local"], g["away_team"], g["home_team"])
+    g["p_fav"] = g["p_fav"].astype(float)
+    return g.reset_index(drop=True), semana, g["modelo"].iloc[0]
+
+
+def generar_picks(season=SEASON, semana=None, threshold=THRESHOLD, zona=ZONA_HORARIA,
+                  formatos=None, out_dir=None):
+    """
+    Solo la imagen de picks en tarjetas, desde lo publicado en el libro. Si el
+    modelo publicado es el Modelo 2 va en reels/semana_XX/modelo_2/size_*/.
+    """
+    g, semana, modelo = picks_desde_libro(season, semana, zona)
+    carpeta = Path(out_dir) if out_dir else REELS_DIR / f"semana_{semana:02d}"
+    m2 = modelo == "elo_ausencias"
+    if m2 and not out_dir:
+        carpeta = carpeta / "modelo_2"
+    rutas = []
+    for nombre_fmt in formatos or FORMATOS:
+        ruta = carpeta / nombre_fmt / f"{semana - 1:02d}_picks_tarjetas_semana_{semana:02d}.png"
+        with plt.rc_context(ESTILO), usar_formato(FORMATOS[nombre_fmt]), \
+                usar_modelo("Elo + ausencias" if m2 else None):
+            rutas.append(graf_picks_tarjetas(g, semana, threshold, ruta, zona))
+    for r in rutas:
+        print("✓", r.relative_to(ROOT) if r.is_relative_to(ROOT) else r)
+    return rutas
+
+
 def metricas_e_imagenes(games, elo_tab, semana, carpeta, threshold, zona, top_n=TOP_N,
                         historias=True, formatos=None, seccion_modelos=None, titulo=None,
                         calib_override=None, nota_calibracion=None, ev_override=None,
@@ -1963,6 +2229,9 @@ def metricas_e_imagenes(games, elo_tab, semana, carpeta, threshold, zona, top_n=
                                   semana=semana))
             rutas.append(graf_picks(week_games, semana, threshold,
                                     img / f"{semana - 1:02d}_picks_semana_{semana:02d}.png", zona))
+            rutas.append(graf_picks_tarjetas(
+                week_games, semana, threshold,
+                img / f"{semana - 1:02d}_picks_tarjetas_semana_{semana:02d}.png", zona))
             for i, (etiqueta, r, texto) in enumerate(destacados, start=6):
                 nombre = f"{i:02d}_{_slug(etiqueta)}_{r.away_team}_{r.home_team}.png"
                 rutas.append(graf_duelo(r, etiqueta, texto, img / nombre, zona, rec, rank,
@@ -2025,8 +2294,18 @@ def main(argv=None):
                    help="Modo del Modelo 2 (default: el que eligió la calibración)")
     p.add_argument("--sin-imagenes-modelo-2", action="store_true",
                    help="No genera las imágenes del Modelo 2 en semana_XX/modelo_2/")
+    p.add_argument("--solo-picks", action="store_true",
+                   help="Solo la imagen de picks en tarjetas, desde lo ya publicado en el "
+                        "libro de pronósticos (no descarga ni reescribe nada)")
     a = p.parse_args(argv)
     plt.switch_backend("Agg")
+    if a.solo_picks:
+        if a.logos_dir:
+            global LOGOS_DIR
+            LOGOS_DIR = Path(a.logos_dir)
+        generar_picks(season=a.season, semana=a.semana, threshold=a.threshold, zona=a.zona,
+                      formatos=a.formatos, out_dir=a.out)
+        return
     generar_contenido(season=a.season, threshold=a.threshold, semana=a.semana,
                       actualizar=not a.sin_actualizar, out_dir=a.out, zona=a.zona,
                       logos_dir=a.logos_dir, top_n=a.top, historias=not a.sin_historias,

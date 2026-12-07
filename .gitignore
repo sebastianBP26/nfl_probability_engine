@@ -13,3 +13,5 @@ __pycache__/
 *.pyc
 *.pyo
 EOF
+# Guiones de video (privados, no se publican)
+canal/youtube/guion*.md
