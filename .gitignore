@@ -1,9 +1,5 @@
-cd nfl-probability-engine
-
-cat > .gitignore << 'EOF'
 # macOS
 .DS_Store
-data/.DS_Store
 
 # Jupyter
 .ipynb_checkpoints/
@@ -12,6 +8,30 @@ data/.DS_Store
 __pycache__/
 *.pyc
 *.pyo
-EOF
+.venv/
+
+# Credenciales (nunca al repo)
+.aws/
+.env
+.env.*
+*.pem
+
 # Guiones de video (privados, no se publican)
 canal/youtube/guion*.md
+
+# Imágenes (se generan con el código; no se suben al repo)
+*.png
+*.PNG
+*.jpg
+*.JPG
+*.jpeg
+*.JPEG
+*.gif
+*.webp
+*.svg
+*.heic
+*.HEIC
+*.bmp
+*.tif
+*.tiff
+*.ico
