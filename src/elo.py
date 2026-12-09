@@ -1,7 +1,6 @@
 import itertools
 import pandas as pd
 import numpy as np
-import nflreadpy as nfl
 
 
 
@@ -27,6 +26,10 @@ def load_nfl_data(seasons, cols_to_drop = None, franchise_map = None):
                 "SD": "LAC",
                 "LAC": "LAC"
             }
+
+    # Import local: así el resto del módulo (ELO puro) se puede usar sin
+    # nflreadpy/polars, p. ej. dentro de AWS Lambda.
+    import nflreadpy as nfl
 
     df = nfl.load_schedules(seasons=list(range(1999, 2026))).to_pandas()
     df = df.drop(columns=cols_to_drop)

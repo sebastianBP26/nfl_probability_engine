@@ -1,0 +1,16 @@
+week,kickoff,away_team,home_team,p_home_m1,p_home_m2,dif_p_home,favorito_m1,p_fav_m1,favorito_m2,p_fav_m2,ajuste_elo_home,ajuste_elo_away,ausentes_home,ausentes_away,fuente_reporte
+14,2026-12-10 19:15:00-06:00,MIN,NE,0.5447,0.4156,-0.1291,NE,0.5447,MIN,0.5844,-81.9,-1.8,"Drake Maye (QB, inicia Tommy DeVito)",,provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,ATL,CLE,0.6617,0.5718,-0.0899,CLE,0.6617,CLE,0.5718,-89.7,-29.4,"Deshaun Watson (QB, inicia Shedeur Sanders)","Jahan Dotson (WRTE, Out sem. 13)",provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,CHI,MIA,0.1723,0.1185,-0.0538,CHI,0.8277,CHI,0.8815,-112.1,-23.1,"Malik Willis (QB, inicia Kyle McCord); Malik Washington (WRTE, IR)","Colston Loveland (WRTE, Out sem. 13)",provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,DEN,NYJ,0.2308,0.2358,0.005,DEN,0.7692,DEN,0.7642,-18.3,-1.8,"Omar Cooper (WRTE, Out sem. 12)",,provisional: reporte sem. 12
+14,2026-12-13 12:00:00-06:00,HOU,WAS,0.4931,0.4665,-0.0266,HOU,0.5069,HOU,0.5335,-28.6,-4.8,"Antonio Williams (WRTE, Out sem. 13)",,provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,IND,PHI,0.6543,0.5854,-0.0689,PHI,0.6543,PHI,0.5854,-102.6,-30.2,"Jalen Hurts (QB, inicia Joe Milton III); Dallas Goedert (WRTE, Out sem. 13)","Josh Downs (WRTE, otro equipo)",provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,KC,CIN,0.4806,0.4675,-0.0131,KC,0.5194,KC,0.5325,-15.2,-8.4,,,provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,NO,CAR,0.6981,0.7645,0.0664,CAR,0.6981,CAR,0.7645,-8.4,-80.1,,"Tyler Shough (QB, inicia Spencer Rattler)",provisional: reporte sem. 13
+14,2026-12-13 12:00:00-06:00,TB,BAL,0.545,0.4568,-0.0882,BAL,0.545,TB,0.5432,-83.7,-1.8,"Lamar Jackson (QB, inicia Jacoby Brissett)",,provisional: reporte sem. 12
+14,2026-12-13 12:00:00-06:00,TEN,DET,0.8647,0.8854,0.0207,DET,0.8647,DET,0.8854,-0.0,-34.4,,"Chimere Dike (WRTE, IR)",provisional: reporte sem. 13
+14,2026-12-13 15:05:00-06:00,LAC,LV,0.6383,0.6573,0.019,LV,0.6383,LV,0.6573,-6.0,-15.2,,,provisional: reporte sem. 12
+14,2026-12-13 15:25:00-06:00,LA,SF,0.7149,0.7829,0.068,SF,0.7149,SF,0.7829,-6.6,-68.8,,"Davis Allen (WRTE, IR); Puka Nacua (WRTE, IR)",provisional: reporte sem. 13
+14,2026-12-13 15:25:00-06:00,NYG,SEA,0.7044,0.7494,0.045,SEA,0.7044,SEA,0.7494,-3.6,-84.3,,"Jaxson Dart (QB, inicia J.J. McCarthy)",provisional: reporte sem. 13
+14,2026-12-13 19:20:00-06:00,BUF,GB,0.3909,0.3734,-0.0175,BUF,0.6091,BUF,0.6266,-8.3,-0.0,,,provisional: reporte sem. 13
+14,2026-12-14 19:15:00-06:00,PIT,JAX,0.5531,0.5985,0.0454,JAX,0.5531,JAX,0.5985,-38.5,-83.7,"Brenton Strange (WRTE, Out sem. 13); Parker Washington (WRTE, Out sem. 13)","Aaron Rodgers (QB, inicia Mason Rudolph)",provisional: reporte sem. 13
